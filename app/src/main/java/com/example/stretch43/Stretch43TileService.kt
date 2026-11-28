@@ -13,7 +13,7 @@ class Stretch43TileService : TileService() {
     override fun onClick() {
         super.onClick()
         val newState = !StretchController.isStretched(this)
-        val ok = if (newState) StretchController.enable() else StretchController.disable()
+        val ok = if (newState) StretchController.enable(this) else StretchController.disable()
         if (ok) {
             StretchController.setStretched(this, newState)
             updateTileState(newState)
