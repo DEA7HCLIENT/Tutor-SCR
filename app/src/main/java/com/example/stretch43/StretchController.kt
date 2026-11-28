@@ -4,41 +4,66 @@ import android.content.Context
 
 object StretchController {
 
+    data class Ratio(val label: String, val a: Int, val b: Int)
+
+    val RATIOS = listOf(
+        Ratio("4:3", 4, 3),
+        Ratio("16:9", 16, 9),
+        Ratio("16:10", 16, 10),
+        Ratio("21:9", 21, 9)
+    )
+
     private const val PREFS = "stretch"
-    private const val KEY = "stretched"
+    private const val KEY_ON = "stretched"
+    private const val KEY_RATIO = "ratio_index"
 
     fun isStretched(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+        prefs(context).getBoolean(KEY_ON, false)
 
     fun setStretched(context: Context, value: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putBoolean(KEY, value).apply()
+        prefs(context).edit().putBoolean(KEY_ON, value).apply()
     }
 
-    /** Включает растяг до 3:4 (портрет) от физического размера экрана. */
-    fun enable(): Boolean {
-        val (w, h) = physicalSize() ?: return false
-        val width = minOf(w, h)
-        val height = width * 4 / 3
-        return su("wm size ${width}x${height}")?.first == 0
+    fun selectedIndex(context: Context): Int =
+        prefs(context).getInt(KEY_RATIO, 0)
+
+    fun setSelectedIndex(context: Context, index: Int) {
+        prefs(context).edit().putInt(KEY_RATIO, index).apply()
+    }
+
+    /** Ставит выбранное соотношение (портрет). Возвращает true при успехе. */
+    fun enable(context: Context): Boolean {
+        val ratio = RATIOS[selectedIndex(context)]
+        val (short, long) = physicalSize() ?: return false
+
+        // Высота для портрета: короткая сторона * b / a
+        var width = short
+        var height = short * ratio.b / ratio.a
+        // Если высота больше физического экрана, ограничиваем высотой и пересчитываем ширину
+        if (height > long) {
+            height = long
+            width = long * ratio.a / ratio.b
+        }
+
+        val result = ShizukuShell.run("wm size ${width}x${height}")
+        return result?.first == 0
     }
 
     /** Возвращает обычный размер экрана. */
-    fun disable(): Boolean = su("wm size reset")?.first == 0
+    fun disable(): Boolean {
+        val result = ShizukuShell.run("wm size reset")
+        return result?.first == 0
+    }
 
+    /** Возвращает (короткая сторона, длинная сторона) физического экрана. */
     private fun physicalSize(): Pair<Int, Int>? {
-        val out = su("wm size")?.second ?: return null
+        val out = ShizukuShell.run("wm size")?.second ?: return null
         val m = Regex("Physical size: (\\d+)x(\\d+)").find(out) ?: return null
-        return m.groupValues[1].toInt() to m.groupValues[2].toInt()
+        val w = m.groupValues[1].toInt()
+        val h = m.groupValues[2].toInt()
+        return minOf(w, h) to maxOf(w, h)
     }
 
-    /** Выполняет команду от root. Возвращает код выхода и stdout. */
-    private fun su(command: String): Pair<Int, String>? = try {
-        val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
-        val out = process.inputStream.bufferedReader().readText()
-        process.waitFor() to out
-    } catch (e: Exception) {
-        e.printStackTrace()
-        null
-    }
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
