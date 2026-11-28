@@ -110,4 +110,40 @@ class AppWatcherService : Service() {
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                e.even
+                e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            ) {
+                lastPkg = e.packageName
+            }
+        }
+        return lastPkg
+    }
+
+    private fun prefs() = getSharedPreferences("watcher", Context.MODE_PRIVATE)
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        exec.execute { if (inGame) exitGame() }
+        exec.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        val GAME_PACKAGES = setOf(
+            "com.tencent.ig",
+            "com.pubg.krmobile",
+            "com.pubg.imobile",
+            "com.tencent.iglite",
+            "com.tencent.igfit"
+        )
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, AppWatcherService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, AppWatcherService::class.java))
+        }
+    }
+}
