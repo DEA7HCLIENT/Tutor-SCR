@@ -21,7 +21,7 @@ class AppWatcherService : Service() {
     private val exec = Executors.newSingleThreadExecutor()
     private var lastPkg: String? = null
     private var inGame = false
-    private var stretchApplied = false
+    private var lastRotation: Int? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -62,17 +62,31 @@ class AppWatcherService : Service() {
     }
 
     private fun check() {
-        val pkg = foregroundPackage() ?: return
-        val nowInGame = pkg in GAME_PACKAGES
-        if (nowInGame == inGame) return
-        inGame = nowInGame
-        if (nowInGame) enterGame() else exitGame()
+        val pkg = foregroundPackage()
+        val nowInGame = pkg != null && pkg in GAME_PACKAGES
+
+        if (nowInGame != inGame) {
+            inGame = nowInGame
+            if (nowInGame) enterGame() else exitGame()
+            return
+        }
+
+        // Пока игра открыта, следим за поворотом и пересчитываем размер
+        if (inGame && prefs().getBoolean("game_stretch", false)) {
+            val rot = StretchController.currentRotation()
+            if (rot != null && rot != lastRotation) {
+                lastRotation = rot
+                StretchController.enable(this)
+            }
+        }
     }
 
     private fun enterGame() {
         RefreshRateController.enable(this, 120)
+        lastRotation = null
         if (prefs().getBoolean("game_stretch", false)) {
-            stretchApplied = StretchController.enable(this)
+            StretchController.enable(this)
+            StretchController.setStretched(this, true)
         }
     }
 
@@ -80,10 +94,11 @@ class AppWatcherService : Service() {
         if (RefreshRateController.isOn(this)) {
             RefreshRateController.disable(this)
         }
-        if (stretchApplied) {
+        if (StretchController.isStretched(this)) {
             StretchController.disable()
-            stretchApplied = false
+            StretchController.setStretched(this, false)
         }
+        lastRotation = null
     }
 
     /** Возвращает пакет приложения, которое последним вышло на передний план. */
@@ -95,34 +110,4 @@ class AppWatcherService : Service() {
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-            ) {
-                lastPkg = e.packageName
-            }
-        }
-        return lastPkg
-    }
-
-    private fun prefs() = getSharedPreferences("watcher", Context.MODE_PRIVATE)
-
-    override fun onDestroy() {
-        handler.removeCallbacks(tick)
-        exec.execute { if (inGame) exitGame() }
-        exec.shutdown()
-        super.onDestroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    companion object {
-        val GAME_PACKAGES = setOf("com.tencent.ig", "com.pubg.imobile")
-
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, AppWatcherService::class.java))
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, AppWatcherService::class.java))
-        }
-    }
-}
+                e.even
