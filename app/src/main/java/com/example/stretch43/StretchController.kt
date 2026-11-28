@@ -31,15 +31,17 @@ object StretchController {
         prefs(context).edit().putInt(KEY_RATIO, index).apply()
     }
 
-    /** Ставит выбранное соотношение (портрет). Возвращает true при успехе. */
+    /**
+     * Ставит выбранное соотношение. Размер задаётся в естественной (портретной)
+     * ориентации, поэтому команду можно повторять после каждого поворота:
+     * физический размер не меняется, и результат пересчитывается заново.
+     */
     fun enable(context: Context): Boolean {
         val ratio = RATIOS[selectedIndex(context)]
         val (short, long) = physicalSize() ?: return false
 
-        // Высота для портрета: короткая сторона * b / a
         var width = short
         var height = short * ratio.b / ratio.a
-        // Если высота больше физического экрана, ограничиваем высотой и пересчитываем ширину
         if (height > long) {
             height = long
             width = long * ratio.a / ratio.b
@@ -53,6 +55,16 @@ object StretchController {
     fun disable(): Boolean {
         val result = ShizukuShell.run("wm size reset")
         return result?.first == 0
+    }
+
+    /**
+     * Текущая ориентация экрана: 0, 1, 2 или 3 (поворот по 90°).
+     * Возвращает null, если узнать не удалось.
+     */
+    fun currentRotation(): Int? {
+        val out = ShizukuShell.run("dumpsys input | grep -m1 SurfaceOrientation")?.second
+            ?: return null
+        return Regex("SurfaceOrientation: (\\d)").find(out)?.groupValues?.get(1)?.toInt()
     }
 
     /** Возвращает (короткая сторона, длинная сторона) физического экрана. */
